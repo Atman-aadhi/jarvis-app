@@ -10,30 +10,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack the app
-        run: |
-          touch build-log.txt
-          f=$(ls -t *.zip | head -n 1)
-          echo "Using $f" | tee build-log.txt
-          unzip -q -o "$f"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
       - name: Build the APK
-        working-directory: jarvis-app
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --stacktrace 2>&1 | tee -a ../build-log.txt
+          build() {
+            set -e
+            f=$(ls -t *.zip | head -n 1)
+            echo "== Using $f"
+            unzip -q -o "$f"
+            export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            echo "== Java"
+            java -version
+            echo "== Android SDK at $ANDROID_HOME"
+            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKM" --licenses > /dev/null || true
+            "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+            echo "== Gradle"
+            curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+            unzip -q -o /tmp/gradle.zip -d /tmp
+            cd jarvis-app
+            /tmp/gradle-8.7/bin/gradle :app:assembleRelease --no-daemon --stacktrace
+          }
+          (build) 2>&1 | tee build-log.txt
       - name: Save the error log for Claude
         if: failure()
         run: |
           git config user.name "Jarvis Builder"
           git config user.email "builder@users.noreply.github.com"
+          touch build-log.txt
           tail -n 400 build-log.txt > /tmp/log.txt
           git checkout --orphan build-logs
           git rm -rf --cached . > /dev/null
